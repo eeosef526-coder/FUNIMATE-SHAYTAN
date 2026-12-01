@@ -246,6 +246,7 @@ fun EditorScreen(
     var volume by remember { mutableFloatStateOf(1f) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
+    var splitPoints by remember(videoUri) { mutableStateOf(listOf<Long>()) }
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -410,6 +411,64 @@ fun EditorScreen(
                 activeTrackColor = Red
             )
         )
+
+        Button(
+            onClick = {
+                if (
+                    duration > 0L &&
+                    position > 0L &&
+                    position < duration &&
+                    splitPoints.none {
+                        kotlin.math.abs(it - position) < 250L
+                    }
+                ) {
+                    splitPoints = (splitPoints + position).sorted()
+                }
+            },
+            enabled = duration > 0L && position > 0L && position < duration,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Red),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.ContentCut, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("تقسيم الفيديو عند المؤشر")
+        }
+
+        Text(
+            "المقاطع: ${splitPoints.size + 1}",
+            fontWeight = FontWeight.Bold,
+            color = Dark
+        )
+
+        if (splitPoints.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(splitPoints) { splitPoint ->
+                    Card(
+                        modifier = Modifier.clickable {
+                            exoPlayer.seekTo(splitPoint)
+                        },
+                        colors = CardDefaults.cardColors(
+                            containerColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            "حد فاصل ${formatTime(splitPoint)}",
+                            modifier = Modifier.padding(
+                                horizontal = 12.dp,
+                                vertical = 10.dp
+                            ),
+                            color = Red,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
 
         Text(
             "سرعة الفيديو",
