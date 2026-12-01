@@ -29,6 +29,18 @@ import androidx.media3.common.MediaItem
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import java.io.File
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
+
+
 private val Red = Color(0xFFE50920)
 private val Dark = Color(0xFF171717)
 private val White = Color.White
@@ -308,6 +320,8 @@ fun FeatureCard(title: String, subtitle: String, modifier: Modifier = Modifier) 
     }
 }
 
+
+@OptIn(UnstableApi::class)
 @Composable
 fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -321,27 +335,182 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
     }
 
     DisposableEffect(player) {
-        onDispose {
-            player.release()
-        }
+        onDispose { player.release() }
     }
 
     var playing by remember { mutableStateOf(false) }
-    var position by remember { mutableFloatStateOf(0f) }
-    var duration by remember { mutableFloatStateOf(1f) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var trimStart by remember { mutableLongStateOf(0L) }
+    var trimEnd by remember { mutableLongStateOf(0L) }
+    var trimInitialized by remember { mutableStateOf(false) }
+
     var selectedTool by remember { mutableStateOf("قص") }
     var speed by remember { mutableFloatStateOf(1f) }
     var volume by remember { mutableFloatStateOf(1f) }
     var overlayText by remember { mutableStateOf("") }
 
+    var exporting by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf("") }
+
     LaunchedEffect(player) {
         while (true) {
-            position = player.currentPosition.toFloat()
-            duration = player.duration
-                .takeIf { it > 0 }
-                ?.toFloat() ?: 1f
+            position = player.currentPosition.coerceAtLeast(0L)
+            val actualDuration = player.duration
+
+            if (actualDuration > 0) {
+                duration = actualDuration
+                if (!trimInitialized) {
+                    trimEnd = actualDuration
+                    trimInitialized = true
+                }
+            }
+
             playing = player.isPlaying
             delay(300)
+        }
+    }
+
+    fun exportVideo() {
+        if (exporting) return
+
+        if (duration <= 0 || trimEnd <= trimStart) {
+            exportStatus = "مدة الفيديو غير صالحة"
+            return
+        }
+
+        player.pause()
+        playing = false
+        exporting = true
+        exportStatus = "جارٍ تجهيز الفيديو..."
+
+        val outputDirectory =
+            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                ?: context.cacheDir
+
+        outputDirectory.mkdirs()
+
+        val outputFile = File(
+            outputDirectory,
+            "Funlmate_${System.currentTimeMillis()}.mp4"
+        )
+
+        val clippedItem = MediaItem.Builder()
+            .setUri(videoUri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(trimStart)
+                    .setEndPositionMs(trimEnd)
+                    .build()
+            )
+            .build()
+
+        try {
+            val transformer = Transformer.Builder(context)
+                .addListener(object : Transformer.Listener {
+
+                    override fun onCompleted(
+                        composition: Composition,
+                        exportResult: ExportResult
+                    ) {
+                        exporting = false
+
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                val values = ContentValues().apply {
+                                    put(
+                                        MediaStore.Video.Media.DISPLAY_NAME,
+                                        outputFile.name
+                                    )
+                                    put(
+                                        MediaStore.Video.Media.MIME_TYPE,
+                                        "video/mp4"
+                                    )
+                                    put(
+                                        MediaStore.Video.Media.RELATIVE_PATH,
+                                        Environment.DIRECTORY_MOVIES +
+                                            "/FunlmateShaytan"
+                                    )
+                                    put(
+                                        MediaStore.Video.Media.IS_PENDING,
+                                        1
+                                    )
+                                }
+
+                                val resolver = context.contentResolver
+                                val savedUri = resolver.insert(
+                                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                    values
+                                )
+
+                                if (savedUri != null) {
+                                    try {
+                                        outputFile.inputStream().use { input ->
+                                            resolver.openOutputStream(savedUri)
+                                                ?.use { output ->
+                                                    input.copyTo(output)
+                                                } ?: error("تعذر فتح ملف الحفظ")
+                                        }
+
+                                        val finished = ContentValues().apply {
+                                            put(
+                                                MediaStore.Video.Media.IS_PENDING,
+                                                0
+                                            )
+                                        }
+
+                                        resolver.update(
+                                            savedUri,
+                                            finished,
+                                            null,
+                                            null
+                                        )
+
+                                        exportStatus =
+                                            "تم حفظ الفيديو في Movies/FunlmateShaytan"
+
+                                        Toast.makeText(
+                                            context,
+                                            "تم تصدير الفيديو بنجاح",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+
+                                    } catch (e: Exception) {
+                                        resolver.delete(savedUri, null, null)
+                                        exportStatus =
+                                            "اكتمل التصدير، لكن تعذر نسخه إلى المعرض: ${e.message}"
+                                    }
+                                } else {
+                                    exportStatus =
+                                        "اكتمل التصدير، لكن تعذر إنشاء ملف في المعرض"
+                                }
+                            } else {
+                                exportStatus =
+                                    "اكتمل التصدير: ${outputFile.absolutePath}"
+                            }
+
+                        } catch (e: Exception) {
+                            exportStatus = "خطأ أثناء حفظ الفيديو: ${e.message}"
+                        }
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        exporting = false
+                        exportStatus =
+                            "فشل التصدير: ${exportException.message}"
+                    }
+                })
+                .build()
+
+            transformer.start(clippedItem, outputFile.absolutePath)
+
+        } catch (e: Exception) {
+            exporting = false
+            exportStatus = "تعذر بدء التصدير: ${e.message}"
         }
     }
 
@@ -369,11 +538,11 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                 fontSize = 18.sp
             )
 
-            TextButton(onClick = {
-                player.pause()
-                playing = false
-            }) {
-                Text("تم", color = Red, fontWeight = FontWeight.Bold)
+            TextButton(
+                onClick = { exportVideo() },
+                enabled = !exporting
+            ) {
+                Text("تصدير", color = Red, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -388,9 +557,11 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 factory = {
                     PlayerView(it).apply {
-                        this.player = player
+                        player = this@EditorScreen.let { player }
                         useController = false
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        setShowBuffering(
+                            PlayerView.SHOW_BUFFERING_WHEN_PLAYING
+                        )
                     }
                 },
                 update = { it.player = player }
@@ -408,45 +579,37 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                         .padding(8.dp)
                 )
             }
-
-            Text(
-                "FUNIMATE",
-                color = White.copy(alpha = .35f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-            )
         }
 
         Column(
             Modifier
                 .fillMaxWidth()
                 .background(White)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatTime(position.toLong()), color = Red, fontSize = 12.sp)
-                Text("المعاينة", color = Dark, fontWeight = FontWeight.Bold)
-                Text(formatTime(duration.toLong()), color = Color.Gray, fontSize = 12.sp)
+                Text(formatTime(position), color = Red)
+                Text("معاينة الفيديو", color = Dark, fontWeight = FontWeight.Bold)
+                Text(formatTime(duration), color = Color.Gray)
             }
 
             Slider(
-                value = position.coerceIn(0f, duration.coerceAtLeast(1f)),
+                value = position.toFloat().coerceIn(
+                    0f,
+                    duration.coerceAtLeast(1L).toFloat()
+                ),
                 onValueChange = {
-                    position = it
-                    player.seekTo(it.toLong())
+                    position = it.toLong()
+                    player.seekTo(position)
                 },
-                valueRange = 0f..duration.coerceAtLeast(1f),
+                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = Red,
-                    activeTrackColor = Red,
-                    inactiveTrackColor = Color.LightGray
+                    activeTrackColor = Red
                 )
             )
 
@@ -456,9 +619,9 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = {
-                    player.seekTo((player.currentPosition - 5000).coerceAtLeast(0))
+                    player.seekTo((position - 5000).coerceAtLeast(0))
                 }) {
-                    Icon(Icons.Default.FastRewind, null, tint = Dark)
+                    Icon(Icons.Default.FastRewind, null)
                 }
 
                 IconButton(
@@ -472,69 +635,140 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                         .background(Red, CircleShape)
                 ) {
                     Icon(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        if (playing) Icons.Default.Pause
+                        else Icons.Default.PlayArrow,
                         null,
-                        tint = White,
-                        modifier = Modifier.size(30.dp)
+                        tint = White
                     )
                 }
 
                 IconButton(onClick = {
                     player.seekTo(
-                        (player.currentPosition + 5000)
-                            .coerceAtMost(player.duration.coerceAtLeast(0))
+                        (position + 5000).coerceAtMost(duration)
                     )
                 }) {
-                    Icon(Icons.Default.FastForward, null, tint = Dark)
+                    Icon(Icons.Default.FastForward, null)
                 }
             }
 
             Spacer(Modifier.height(15.dp))
 
             Text(
-                "الخط الزمني",
+                "تحديد المقطع المراد قصه",
                 color = Dark,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 17.sp
             )
 
-            Spacer(Modifier.height(10.dp))
+            if (duration > 1000) {
+                Text(
+                    "بداية القص: ${formatTime(trimStart)}",
+                    color = Red,
+                    fontSize = 13.sp
+                )
 
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(65.dp)
-                    .background(Color(0xFFFFE9EC), RoundedCornerShape(12.dp))
-                    .border(1.dp, Red.copy(alpha = .5f), RoundedCornerShape(12.dp))
-                    .clickable {
-                        player.seekTo(0)
-                    }
-                    .padding(10.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Movie, null, tint = Red)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("مسار الفيديو", color = Dark, fontWeight = FontWeight.Bold)
-                        Text("المقطع الرئيسي", color = Color.Gray, fontSize = 10.sp)
-                    }
-                    Icon(Icons.Default.GraphicEq, null, tint = Red)
-                }
+                Slider(
+                    value = trimStart.toFloat(),
+                    onValueChange = {
+                        trimStart = it.toLong().coerceIn(
+                            0L,
+                            (trimEnd - 1000).coerceAtLeast(0L)
+                        )
+                        player.seekTo(trimStart)
+                    },
+                    valueRange = 0f..(trimEnd - 1000)
+                        .coerceAtLeast(0L).toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Red,
+                        activeTrackColor = Red
+                    )
+                )
+
+                Text(
+                    "نهاية القص: ${formatTime(trimEnd)}",
+                    color = Red,
+                    fontSize = 13.sp
+                )
+
+                Slider(
+                    value = trimEnd.toFloat(),
+                    onValueChange = {
+                        trimEnd = it.toLong().coerceIn(
+                            trimStart + 1000,
+                            duration
+                        )
+                        player.seekTo(trimEnd)
+                    },
+                    valueRange = (trimStart + 1000).toFloat()..duration.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Red,
+                        activeTrackColor = Red
+                    )
+                )
+
+                Text(
+                    "مدة المقطع الناتج: ${formatTime(trimEnd - trimStart)}",
+                    color = Dark,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            } else {
+                Text(
+                    "بانتظار تحميل مدة الفيديو...",
+                    color = Color.Gray
+                )
             }
 
-            Spacer(Modifier.height(17.dp))
+            Spacer(Modifier.height(12.dp))
+
+            Button(
+                onClick = { exportVideo() },
+                enabled = !exporting && duration > 1000,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(55.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Red
+                )
+            ) {
+                Icon(Icons.Default.FileDownload, null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (exporting) "جارٍ التصدير..."
+                    else "قص وتصدير الفيديو MP4",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (exporting) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Red
+                )
+            }
+
+            if (exportStatus.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    exportStatus,
+                    color = if (exportStatus.startsWith("تم"))
+                        Color(0xFF168348) else Dark,
+                    fontSize = 12.sp
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
 
             Text(
                 "أدوات التحرير",
                 color = Dark,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 17.sp
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             val tools = listOf(
                 Triple("قص", Icons.Default.ContentCut, "قص"),
@@ -571,7 +805,7 @@ fun EditorScreen(videoUri: Uri, onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
             ToolPanel(
                 tool = selectedTool,
