@@ -1,6 +1,20 @@
 package com.funlmate.shaytan
 
 import kotlinx.coroutines.delay
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Transformer
+import androidx.media3.common.util.UnstableApi
+import kotlin.concurrent.thread
+import java.io.File
+import android.provider.MediaStore
+import android.os.Looper
+import android.os.Handler
+import android.os.Environment
+import android.os.Build
+import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -266,6 +280,7 @@ fun HomeScreen(onSelectVideo: () -> Unit) {
 }
 
 @Composable
+@OptIn(UnstableApi::class)
 fun EditorScreen(
     videoUri: Uri,
     onBack: () -> Unit
@@ -278,6 +293,15 @@ fun EditorScreen(
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
     var splitPoints by remember(videoUri) { mutableStateOf(listOf<Long>()) }
+    var trimRange by remember(videoUri) { mutableStateOf(0f..0f) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
+
+    LaunchedEffect(duration) {
+        if (duration > 0L && trimRange.endInclusive <= 0f) {
+            trimRange = 0f..duration.toFloat()
+        }
+    }
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -539,6 +563,110 @@ fun EditorScreen(
             )
         )
 
+        Text(
+            "قص الفيديو",
+            fontWeight = FontWeight.Bold,
+            color = Dark
+        )
+
+        if (duration > 0L) {
+            RangeSlider(
+                value = trimRange,
+                onValueChange = { trimRange = it },
+                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Red,
+                    activeTrackColor = Red
+                )
+            )
+
+            Text(
+                "البداية: ${formatTime(trimRange.start.toLong())}   " +
+                    "النهاية: ${formatTime(trimRange.endInclusive.toLong())}",
+                color = Dark
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val end = trimRange.endInclusive
+                        val start = position.toFloat().coerceAtMost(end - 1f)
+                        trimRange = start.coerceAtLeast(0f)..end
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Red)
+                ) {
+                    Text("تحديد البداية")
+                }
+
+                Button(
+                    onClick = {
+                        val start = trimRange.start
+                        val end = position.toFloat()
+                            .coerceAtLeast(start + 1f)
+                            .coerceAtMost(duration.toFloat())
+                        trimRange = start..end
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Red)
+                ) {
+                    Text("تحديد النهاية")
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                if (
+                    !isExporting &&
+                    trimRange.endInclusive > trimRange.start &&
+                    trimRange.endInclusive <= duration.toFloat()
+                ) {
+                    exoPlayer.pause()
+                    isExporting = true
+                    exportMessage = "جارٍ تجهيز الفيديو..."
+                    exportTrimmedVideo(
+                        context,
+                        videoUri,
+                        trimRange.start.toLong(),
+                        trimRange.endInclusive.toLong()
+                    ) { message ->
+                        isExporting = false
+                        exportMessage = message
+                    }
+                } else {
+                    exportMessage = "حدد بداية ونهاية صحيحتين."
+                }
+            },
+            enabled = !isExporting && duration > 0L,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Red),
+            shape = RoundedCornerShape(15.dp)
+        ) {
+            if (isExporting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(if (isExporting) "جارٍ التصدير..." else "تصدير الفيديو MP4")
+        }
+
+        if (exportMessage.isNotBlank()) {
+            Text(
+                exportMessage,
+                color = Dark,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         Button(
@@ -558,6 +686,127 @@ fun EditorScreen(
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+
+@OptIn(UnstableApi::class)
+fun exportTrimmedVideo(
+    context: android.content.Context,
+    videoUri: Uri,
+    startMs: Long,
+    endMs: Long,
+    onStatus: (String) -> Unit
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        onStatus("التصدير إلى المعرض يحتاج Android 10 أو أحدث.")
+        return
+    }
+
+    if (endMs <= startMs) {
+        onStatus("مدة القص غير صحيحة.")
+        return
+    }
+
+    val outputFile = File(
+        context.cacheDir,
+        "funlmate_${System.currentTimeMillis()}.mp4"
+    )
+    val mainHandler = Handler(Looper.getMainLooper())
+
+    try {
+        val clippedItem = MediaItem.Builder()
+            .setUri(videoUri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(startMs)
+                    .setEndPositionMs(endMs)
+                    .build()
+            )
+            .build()
+
+        val editedItem = EditedMediaItem.Builder(clippedItem).build()
+
+        val transformer = Transformer.Builder(context)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(
+                    composition: Composition,
+                    exportResult: ExportResult
+                ) {
+                    thread {
+                        var savedUri: Uri? = null
+                        try {
+                            val values = ContentValues().apply {
+                                put(
+                                    MediaStore.MediaColumns.DISPLAY_NAME,
+                                    "Funlmate_${System.currentTimeMillis()}.mp4"
+                                )
+                                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                                put(
+                                    MediaStore.MediaColumns.RELATIVE_PATH,
+                                    Environment.DIRECTORY_MOVIES + "/FunlmateShaytan"
+                                )
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+
+                            savedUri = context.contentResolver.insert(
+                                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                values
+                            ) ?: error("تعذر إنشاء ملف في المعرض")
+
+                            val output = context.contentResolver
+                                .openOutputStream(savedUri!!)
+                                ?: error("تعذر فتح ملف الحفظ")
+
+                            output.use { stream ->
+                                outputFile.inputStream().use { input ->
+                                    input.copyTo(stream)
+                                }
+                            }
+
+                            val finishedValues = ContentValues().apply {
+                                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                            }
+                            context.contentResolver.update(
+                                savedUri!!,
+                                finishedValues,
+                                null,
+                                null
+                            )
+
+                            mainHandler.post {
+                                onStatus("تم حفظ الفيديو في Movies/FunlmateShaytan")
+                            }
+                        } catch (error: Exception) {
+                            savedUri?.let {
+                                context.contentResolver.delete(it, null, null)
+                            }
+                            mainHandler.post {
+                                onStatus("فشل حفظ الفيديو: ${error.message}")
+                            }
+                        } finally {
+                            outputFile.delete()
+                        }
+                    }
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    outputFile.delete()
+                    mainHandler.post {
+                        onStatus("فشل التصدير: ${exportException.message}")
+                    }
+                }
+            })
+            .build()
+
+        transformer.start(editedItem, outputFile.absolutePath)
+    } catch (error: Exception) {
+        outputFile.delete()
+        onStatus("تعذر بدء التصدير: ${error.message}")
     }
 }
 
