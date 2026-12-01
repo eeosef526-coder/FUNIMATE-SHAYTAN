@@ -1,5 +1,6 @@
 package com.funlmate.shaytan
 
+import kotlinx.coroutines.delay
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
