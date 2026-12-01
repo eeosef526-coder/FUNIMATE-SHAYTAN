@@ -69,7 +69,12 @@ fun FunimateApp() {
         EditorScreen(
             videoUri = selectedVideo!!,
             onBack = {
-                selectedVide
+                selectedVideo = null
+            }
+        )
+    }
+}
+
 @Composable
 fun HomeScreen(onSelectVideo: () -> Unit) {
     val tools = listOf(
@@ -256,10 +261,6 @@ fun HomeScreen(onSelectVideo: () -> Unit) {
             color = Color.LightGray,
             fontWeight = FontWeight.Bold,
             fontSize = 10.sp
-        )
-    }
-}
-eight = FontWeight.Bold
         )
     }
 }
