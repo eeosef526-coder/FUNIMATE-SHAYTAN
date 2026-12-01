@@ -39,6 +39,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Effect
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.RgbAdjustment
+import androidx.media3.transformer.Effects
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -279,6 +284,80 @@ fun HomeScreen(onSelectVideo: () -> Unit) {
     }
 }
 
+private data class FilterFamily(
+    val title: String,
+    val hue: Float,
+    val saturation: Float,
+    val lightness: Float,
+    val red: Float,
+    val green: Float,
+    val blue: Float,
+    val contrast: Float
+)
+
+private data class FilterPreset(
+    val id: Int,
+    val name: String,
+    val hue: Float,
+    val saturation: Float,
+    val lightness: Float,
+    val red: Float,
+    val green: Float,
+    val blue: Float,
+    val contrast: Float
+)
+
+private val filterFamilies = listOf(
+    FilterFamily("سينمائي", -8f, 8f, -3f, 1.04f, 1f, .96f, .15f),
+    FilterFamily("دافئ", 8f, 12f, 3f, 1.08f, 1.02f, .92f, .08f),
+    FilterFamily("بارد", -12f, 8f, 1f, .94f, 1f, 1.10f, .10f),
+    FilterFamily("قديم", 15f, -12f, 4f, 1.05f, .98f, .90f, -.05f),
+    FilterFamily("حيوي", 0f, 25f, 0f, 1.05f, 1.03f, 1.02f, .18f),
+    FilterFamily("ناعم", 20f, -25f, 10f, 1.03f, 1.03f, 1.05f, -.12f),
+    FilterFamily("غروب", 18f, 20f, -2f, 1.10f, .98f, .88f, .12f),
+    FilterFamily("فيروزي", -20f, 15f, -2f, .90f, 1.05f, 1.10f, .15f),
+    FilterFamily("غامق", -5f, -8f, -10f, 1f, .98f, 1.04f, .25f),
+    FilterFamily("هادئ", 5f, -18f, 8f, 1.02f, 1.02f, 1.02f, -.15f)
+)
+
+private val videoFilterPresets = filterFamilies.flatMapIndexed { familyIndex, family ->
+    (1..10).map { level ->
+        val amount = level / 10f
+        FilterPreset(
+            id = familyIndex * 10 + level - 1,
+            name = "${family.title} $level",
+            hue = family.hue * amount,
+            saturation = family.saturation * amount,
+            lightness = family.lightness * amount,
+            red = 1f + (family.red - 1f) * amount,
+            green = 1f + (family.green - 1f) * amount,
+            blue = 1f + (family.blue - 1f) * amount,
+            contrast = family.contrast * amount
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun createFilterEffects(filterId: Int): List<Effect> {
+    val preset = videoFilterPresets.getOrNull(filterId) ?: return emptyList()
+
+    return listOf(
+        HslAdjustment.Builder()
+            .adjustHue(preset.hue)
+            .adjustSaturation(preset.saturation)
+            .adjustLightness(preset.lightness)
+            .build(),
+
+        RgbAdjustment.Builder()
+            .setRedScale(preset.red)
+            .setGreenScale(preset.green)
+            .setBlueScale(preset.blue)
+            .build(),
+
+        Contrast(preset.contrast)
+    )
+}
+
 @Composable
 @OptIn(UnstableApi::class)
 fun EditorScreen(
@@ -296,6 +375,7 @@ fun EditorScreen(
     var trimRange by remember(videoUri) { mutableStateOf(0f..0f) }
     var isExporting by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
+    var selectedFilterId by remember(videoUri) { mutableIntStateOf(-1) }
 
     LaunchedEffect(duration) {
         if (duration > 0L && trimRange.endInclusive <= 0f) {
@@ -305,6 +385,7 @@ fun EditorScreen(
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
+            setVideoEffects(emptyList())
             setMediaItem(MediaItem.fromUri(videoUri))
             prepare()
             playWhenReady = false
@@ -525,6 +606,67 @@ fun EditorScreen(
             }
         }
 
+
+        Text(
+            "الفلاتر الجاهزة (100)",
+            fontWeight = FontWeight.Bold,
+            color = Dark
+        )
+
+        Text(
+            if (selectedFilterId < 0) "الألوان الأصلية"
+            else videoFilterPresets[selectedFilterId].name,
+            color = Red,
+            fontWeight = FontWeight.Bold
+        )
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.clickable {
+                        selectedFilterId = -1
+                        exoPlayer.setVideoEffects(emptyList())
+                    },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectedFilterId == -1) Red else Color.White
+                    )
+                ) {
+                    Text(
+                        "الأصلي",
+                        modifier = Modifier.padding(14.dp),
+                        color = if (selectedFilterId == -1) Color.White else Dark
+                    )
+                }
+            }
+
+            items(videoFilterPresets) { preset ->
+                Card(
+                    modifier = Modifier.clickable {
+                        selectedFilterId = preset.id
+                        exoPlayer.setVideoEffects(
+                            createFilterEffects(preset.id)
+                        )
+                    },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectedFilterId == preset.id)
+                            Red else Color.White
+                    )
+                ) {
+                    Text(
+                        preset.name,
+                        modifier = Modifier.padding(14.dp),
+                        color = if (selectedFilterId == preset.id)
+                            Color.White else Dark
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Text(
             "سرعة الفيديو",
             fontWeight = FontWeight.Bold,
@@ -632,7 +774,8 @@ fun EditorScreen(
                         context,
                         videoUri,
                         trimRange.start.toLong(),
-                        trimRange.endInclusive.toLong()
+                        trimRange.endInclusive.toLong(),
+                        selectedFilterId
                     ) { message ->
                         isExporting = false
                         exportMessage = message
@@ -696,6 +839,7 @@ fun exportTrimmedVideo(
     videoUri: Uri,
     startMs: Long,
     endMs: Long,
+    filterId: Int,
     onStatus: (String) -> Unit
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -725,7 +869,9 @@ fun exportTrimmedVideo(
             )
             .build()
 
-        val editedItem = EditedMediaItem.Builder(clippedItem).build()
+        val editedItem = EditedMediaItem.Builder(clippedItem)
+            .setEffects(Effects(emptyList(), createFilterEffects(filterId)))
+            .build()
 
         val transformer = Transformer.Builder(context)
             .addListener(object : Transformer.Listener {
