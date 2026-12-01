@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -68,168 +69,197 @@ fun FunimateApp() {
         EditorScreen(
             videoUri = selectedVideo!!,
             onBack = {
-                selectedVideo = null
-            }
-        )
-    }
-}
-
+                selectedVide
 @Composable
 fun HomeScreen(onSelectVideo: () -> Unit) {
+    val tools = listOf(
+        Triple("المؤثرات", Icons.Default.AutoAwesome, "تأثيرات ولمسات"),
+        Triple("الموسيقى", Icons.Default.MusicNote, "أضف صوتك"),
+        Triple("النصوص", Icons.Default.TextFields, "عناوين وكتابة"),
+        Triple("السرعة", Icons.Default.Speed, "تحكم بالحركة")
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Light)
+            .background(Color(0xFFF5F5F7))
             .verticalScroll(rememberScrollState())
-            .padding(20.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
-                Text(
-                    text = "Funlmate",
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Dark
-                )
-
-                Text(
-                    text = "SHAYTAN EDITION",
-                    fontSize = 12.sp,
-                    color = Red,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Funlmate", fontSize = 30.sp,
+                    fontWeight = FontWeight.Black, color = Dark)
+                Text("شيطان • استوديو الإبداع", fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, color = Red)
             }
-
-            Icon(
-                imageVector = Icons.Default.Movie,
-                contentDescription = null,
-                tint = Red,
-                modifier = Modifier.size(42.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.AutoAwesome, null, tint = Red,
+                    modifier = Modifier.size(27.dp))
+            }
         }
-
-        Spacer(modifier = Modifier.height(35.dp))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color.White)
-                .border(
-                    2.dp,
-                    Red,
-                    RoundedCornerShape(28.dp)
-                ),
-            contentAlignment = Alignment.Center
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFFFF625D),
+                            Color(0xFFD71920),
+                            Color(0xFF941018)
+                        )
+                    )
+                )
+                .clickable { onSelectVideo() }
+                .padding(22.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    Icons.Default.VideoLibrary,
-                    contentDescription = null,
-                    tint = Red,
-                    modifier = Modifier.size(65.dp)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("SHAYTAN EDITION", color = Color.White,
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "ابدأ صناعة الفيديو",
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Dark
+                    "خلّي فيديوهاتك\nتحكي قصتك",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    lineHeight = 35.sp,
+                    fontWeight = FontWeight.Black
                 )
+                Text("ابدأ مشروع جديد وأطلق إبداعك",
+                    color = Color(0xFFFFE8E7), fontSize = 13.sp)
 
-                Text(
-                    "اختر فيديو من هاتفك وابدأ التعديل",
-                    color = Color.Gray,
-                    fontSize = 13.sp
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Add, null, tint = Red)
+                    Spacer(Modifier.width(7.dp))
+                    Text("اختار فيديو", color = Red,
+                        fontWeight = FontWeight.Bold)
+                }
             }
+            Icon(
+                Icons.Default.Movie,
+                null,
+                tint = Color(0x44FFFFFF),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(105.dp)
+            )
         }
 
-        Spacer(modifier = Modifier.height(25.dp))
-
-        Button(
-            onClick = onSelectVideo,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Red
-            ),
-            shape = RoundedCornerShape(18.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 27.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Add,
-                contentDescription = null
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Text(
-                "إنشاء مشروع جديد",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Text("أدوات الإبداع", color = Dark,
+                fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("SHAYTAN TOOLS", color = Red,
+                fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
 
-        Spacer(modifier = Modifier.height(30.dp))
-
-        Text(
-            "أدوات التحرير",
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            color = Dark
-        )
-
-        Spacer(modifier = Modifier.height(15.dp))
-
-        val tools = listOf(
-            "قص الفيديو",
-            "المؤثرات",
-            "الموسيقى",
-            "النصوص",
-            "السرعة"
-        )
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(tools) { tool ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color.White
-                    )
+            tools.chunked(2).forEach { group ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = tool,
-                        modifier = Modifier.padding(
-                            horizontal = 18.dp,
-                            vertical = 20.dp
-                        ),
-                        color = Dark,
-                        fontWeight = FontWeight.Bold
-                    )
+                    group.forEach { item ->
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color.White
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(Color(0xFFFFEEEE)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(item.second, null, tint = Red,
+                                        modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(Modifier.width(9.dp))
+                                Column {
+                                    Text(item.first, color = Dark,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold)
+                                    Text(item.third, color = Color.Gray,
+                                        fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .clickable { onSelectVideo() },
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Row(
+                modifier = Modifier.padding(17.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.VideoLibrary, null, tint = Red,
+                    modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(13.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("مشاريعك تبدأ من هون", color = Dark,
+                        fontWeight = FontWeight.Bold)
+                    Text("افتح فيديو وبلّش التعديل",
+                        color = Color.Gray, fontSize = 11.sp)
+                }
+                Icon(Icons.Default.ArrowForward, null, tint = Red)
+            }
+        }
 
         Text(
-            "Funlmateشيطان",
-            modifier = Modifier.fillMaxWidth(),
+            "FUNLMATE SHAYTAN",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 22.dp),
             textAlign = TextAlign.Center,
-            color = Red,
-            fontWeight = FontWeight.Bold
+            color = Color.LightGray,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp
+        )
+    }
+}
+eight = FontWeight.Bold
         )
     }
 }
